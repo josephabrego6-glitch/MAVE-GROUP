@@ -1226,12 +1226,12 @@
       const tr = document.createElement('tr');
       tr.innerHTML =
         '<td data-label="Foto">' + (p.photo ? '<img class="prod-thumb" src="'+p.photo+'">' : '<div class="prod-thumb placeholder">&#128092;</div>') + '</td>' +
-        '<td data-label="Producto"><strong>'+escapeHtml(p.name)+'</strong>'+(p.personalQty>0?' <span class="tag-personal">'+(p.personal?'Uso personal':p.personalQty+' de uso personal')+'</span>':'')+'</td>' +
+        '<td data-label="Producto"><strong>'+escapeHtml(p.name)+'</strong>'+(p.personalQty>0?' <span class="tag-personal">'+(p.personal?'Uso personal · ':'')+p.personalQty+(p.personalQty>1?' unidades':' unidad')+(p.personal?'':' de uso personal')+'</span>':'')+'</td>' +
         '<td data-label="Costo MXN">'+fmtMXN(p.precioMXN)+'</td>' +
         '<td data-label="Costo total USD">'+fmtUSD(p.costoUSD)+'</td>' +
         '<td data-label="Precio venta USD">'+fmtUSD(p.ventaUSD)+'</td>' +
         '<td data-label="Margen">'+(p.personal?'<span style="color:var(--muted,#888)">—</span>':'<span class="'+(margen>=0?'pos':'neg')+'">'+fmtUSD(margen)+'</span>')+'</td>' +
-        '<td data-label="Stock">'+(p.personalQty>0 ? p.avail+' <small>(+'+p.personalQty+' personal'+(p.personalQty>1?'es':'')+')</small>' : p.stock)+'</td>' +
+        '<td data-label="Stock">'+(p.personalQty>0 ? p.avail+' disp. <small>(+'+p.personalQty+' personal'+(p.personalQty>1?'es':'')+')</small>' : p.stock)+'</td>' +
         '<td data-label=""><div class="row-actions"><button class="link-btn" data-edit="'+p.id+'">Editar</button><button class="link-btn" data-personal="'+p.id+'">'+(p.personalQty>0?'Uso personal ('+p.personalQty+')':'Uso personal')+'</button><button class="link-btn danger" data-del="'+p.id+'">Eliminar</button></div></td>';
       tbody.appendChild(tr);
     });
