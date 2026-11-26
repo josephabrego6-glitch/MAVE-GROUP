@@ -39,10 +39,10 @@
 
   /* ===================== ROW <-> OBJECT MAPPERS ===================== */
   function rowToProduct(r){
-    return { id:r.id, photo:r.photo||'', name:r.name, desc:r.description||'', precioMXN:Number(r.precio_mxn), tasa:Number(r.tasa), exportCost:Number(r.export_cost), costoUSD:Number(r.costo_usd), ventaUSD:Number(r.venta_usd), stock:Number(r.stock), personal:!!r.personal_use };
+    return { id:r.id, photo:r.photo||'', name:r.name, desc:r.description||'', precioMXN:Number(r.precio_mxn), tasa:Number(r.tasa), exportCost:Number(r.export_cost), costoUSD:Number(r.costo_usd), ventaUSD:Number(r.venta_usd), stock:Number(r.stock), personal:!!r.personal_use, personalQty:Number(r.personal_qty)||0, avail:Math.max(0,Number(r.stock)-(Number(r.personal_qty)||0)) };
   }
   function productToRow(p){
-    return { photo:p.photo||null, name:p.name, description:p.desc||null, precio_mxn:p.precioMXN, tasa:p.tasa, export_cost:p.exportCost, costo_usd:p.costoUSD, venta_usd:p.ventaUSD, stock:p.stock, personal_use:!!p.personal };
+    return { photo:p.photo||null, name:p.name, description:p.desc||null, precio_mxn:p.precioMXN, tasa:p.tasa, export_cost:p.exportCost, costo_usd:p.costoUSD, venta_usd:p.ventaUSD, stock:p.stock, personal_qty:p.personalQty||0, personal_use:!!p.personal };
   }
   function rowToSale(r){
     return { id:r.id, productId:r.product_id, productName:r.product_name, client:r.client, qty:Number(r.qty), date:r.date, totalUSD:Number(r.total_usd), costoUnitario:Number(r.costo_unitario), profitUSD:Number(r.profit_usd), paymentType:r.payment_type, phone:r.contact_phone, advisor:r.advisor, orderId:r.order_id || null, delivery:Number(r.delivery_usd)||0 };
@@ -58,7 +58,7 @@
   }
   /* ===================== DATA LOADING ===================== */
   async function fetchProducts(){
-    const {data, error} = await sb.from('products').select('id,photo,name,description,precio_mxn,tasa,export_cost,costo_usd,venta_usd,stock,personal_use,created_at').order('created_at', {ascending:true});
+    const {data, error} = await sb.from('products').select('id,photo,name,description,precio_mxn,tasa,export_cost,costo_usd,venta_usd,stock,personal_use,personal_qty,created_at').order('created_at', {ascending:true});
     if(error){ console.error(error); showToast('No se pudo cargar el inventario.'); return []; }
     return data.map(rowToProduct);
   }
@@ -1112,7 +1112,7 @@
   function resetProductForm(){
     productForm.reset();
     document.getElementById('prodId').value = '';
-    document.getElementById('prodPersonal').checked = false;
+    document.getElementById('prodPersonalQty').value = 0;
     document.getElementById('prodTasa').value = '18.00';
     document.getElementById('prodExport').value = '5.00';
     currentPhotoData = '';
@@ -1145,9 +1145,11 @@
       desc: document.getElementById('prodDesc').value.trim(),
       precioMXN: mxn, tasa, exportCost: exp, costoUSD, ventaUSD: venta,
       stock: Number(document.getElementById('prodStock').value),
-      personal: document.getElementById('prodPersonal').checked
+      personalQty: Math.max(0, Math.floor(Number(document.getElementById('prodPersonalQty').value)||0))
     };
 
+    if(product.personalQty > product.stock){ showToast('Las unidades de uso personal no pueden superar el stock ('+product.stock+').'); return; }
+    product.personal = product.personalQty > 0 && product.stock <= product.personalQty;
     let error;
     const row = productToRow(product);
     if(!existing || currentPhotoData){ row.photo_thumb = await makeThumb(photo); }
@@ -1176,7 +1178,7 @@
     document.getElementById('prodExport').value = p.exportCost;
     document.getElementById('prodVenta').value = p.ventaUSD;
     document.getElementById('prodStock').value = p.stock;
-    document.getElementById('prodPersonal').checked = !!p.personal;
+    document.getElementById('prodPersonalQty').value = p.personalQty || 0;
     currentPhotoData = p.photo || '';
     photoPreview.innerHTML = p.photo ? '<img src="'+p.photo+'" alt="preview">' : '&#128247;';
     document.getElementById('btnRecrop').style.display = p.photo ? '' : 'none';
@@ -1208,12 +1210,12 @@
     tbody.innerHTML = '';
     const term = inventorySearchTerm.trim().toLowerCase();
     const fSel = document.getElementById('inventoryFilter');
-    const nDisp = products.filter(p=>!p.personal && p.stock > 0).length, nAgot = products.filter(p=>!p.personal && p.stock <= 0).length;
+    const nDisp = products.filter(p=>!p.personal && p.avail > 0).length, nAgot = products.filter(p=>!p.personal && p.avail <= 0).length;
     fSel.innerHTML = '<option value="all">Todos ('+products.length+')</option><option value="disp">Disponibles ('+nDisp+')</option><option value="agot">Agotados ('+nAgot+')</option>';
     fSel.value = inventoryStockFilter;
     const visibleProducts = products.filter(p =>
       (!term || String(p.name || '').toLowerCase().includes(term)) &&
-      (inventoryStockFilter === 'all' || (!p.personal && (inventoryStockFilter === 'disp' ? p.stock > 0 : p.stock <= 0)))
+      (inventoryStockFilter === 'all' || (!p.personal && (inventoryStockFilter === 'disp' ? p.avail > 0 : p.avail <= 0)))
     ).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'es', { sensitivity:'base', numeric:true }));
     document.getElementById('emptyInventario').style.display = visibleProducts.length ? 'none' : 'block';
     document.getElementById('emptyInventario').textContent = products.length
@@ -1224,13 +1226,13 @@
       const tr = document.createElement('tr');
       tr.innerHTML =
         '<td data-label="Foto">' + (p.photo ? '<img class="prod-thumb" src="'+p.photo+'">' : '<div class="prod-thumb placeholder">&#128092;</div>') + '</td>' +
-        '<td data-label="Producto"><strong>'+escapeHtml(p.name)+'</strong>'+(p.personal?' <span class="tag-personal">Uso personal</span>':'')+'</td>' +
+        '<td data-label="Producto"><strong>'+escapeHtml(p.name)+'</strong>'+(p.personalQty>0?' <span class="tag-personal">'+(p.personal?'Uso personal':p.personalQty+' de uso personal')+'</span>':'')+'</td>' +
         '<td data-label="Costo MXN">'+fmtMXN(p.precioMXN)+'</td>' +
         '<td data-label="Costo total USD">'+fmtUSD(p.costoUSD)+'</td>' +
         '<td data-label="Precio venta USD">'+fmtUSD(p.ventaUSD)+'</td>' +
         '<td data-label="Margen">'+(p.personal?'<span style="color:var(--muted,#888)">—</span>':'<span class="'+(margen>=0?'pos':'neg')+'">'+fmtUSD(margen)+'</span>')+'</td>' +
-        '<td data-label="Stock">'+p.stock+'</td>' +
-        '<td data-label=""><div class="row-actions"><button class="link-btn" data-edit="'+p.id+'">Editar</button><button class="link-btn" data-personal="'+p.id+'">'+(p.personal?'Quitar uso personal':'Uso personal')+'</button><button class="link-btn danger" data-del="'+p.id+'">Eliminar</button></div></td>';
+        '<td data-label="Stock">'+(p.personalQty>0 ? p.avail+' <small>(+'+p.personalQty+' personal'+(p.personalQty>1?'es':'')+')</small>' : p.stock)+'</td>' +
+        '<td data-label=""><div class="row-actions"><button class="link-btn" data-edit="'+p.id+'">Editar</button><button class="link-btn" data-personal="'+p.id+'">'+(p.personalQty>0?'Uso personal ('+p.personalQty+')':'Uso personal')+'</button><button class="link-btn danger" data-del="'+p.id+'">Eliminar</button></div></td>';
       tbody.appendChild(tr);
     });
     tbody.querySelectorAll('[data-edit]').forEach(b=> b.addEventListener('click', ()=>editProduct(b.dataset.edit)));
@@ -1241,11 +1243,16 @@
   async function togglePersonal(id){
     const p = products.find(x=>x.id === id);
     if(!p) return;
-    const { error } = await sb.from('products').update({ personal_use: !p.personal }).eq('id', id);
+    const ans = prompt('¿Cuántas unidades de «'+p.name+'» son de uso personal?\n(Stock actual: '+p.stock+'. Pon 0 para quitar el uso personal.)', String(p.personalQty||0));
+    if(ans === null) return;
+    const n = Math.floor(Number(String(ans).replace(',','.')));
+    if(!isFinite(n) || n < 0){ showToast('Escribe un número válido (0 o más).'); return; }
+    if(n > p.stock){ showToast('No puede ser más que el stock ('+p.stock+').'); return; }
+    const { error } = await sb.from('products').update({ personal_qty: n }).eq('id', id);
     if(error){ console.error(error); showToast('No se pudo actualizar el producto.'); return; }
     await refreshAllData();
     renderAll();
-    showToast(p.personal ? 'Ya no es de uso personal.' : 'Marcado como uso personal.');
+    showToast(n === 0 ? 'Ya no hay unidades de uso personal.' : n+' unidad'+(n>1?'es':'')+' marcada'+(n>1?'s':'')+' como uso personal.');
   }
 
   document.getElementById('inventoryFilter').addEventListener('change', function(){ inventoryStockFilter = this.value; renderInventory(); });
@@ -1284,8 +1291,8 @@
   }
 
   function stockNote(l, p){
-    if(isRes()) return 'Reserva · stock actual: '+p.stock+' (se descuenta al entregar)';
-    const av = p.stock + editBonus(p.id);
+    if(isRes()) return 'Reserva · stock actual: '+p.avail+' (se descuenta al entregar)';
+    const av = p.avail + editBonus(p.id);
     if(av <= 0) return '<b class="neg">⛔ Stock 0 — AGOTADO: no se puede despachar</b>';
     if((Number(l.qty)||0) > av) return '<b class="neg">Solo hay '+av+' en stock</b>';
     return 'Stock: '+av;
@@ -1296,7 +1303,7 @@
     if(isRes()) return false;
     const need = {};
     saleLines.forEach(l=>{ const p = lineProduct(l); if(p) need[p.id] = (need[p.id]||0) + (Number(l.qty)||0); });
-    return Object.keys(need).some(id=>{ const p = products.find(x=>x.id === id); const av = p.stock + editBonus(id); return av <= 0 || need[id] > av; });
+    return Object.keys(need).some(id=>{ const p = products.find(x=>x.id === id); const av = p.avail + editBonus(id); return av <= 0 || need[id] > av; });
   }
   function updateSaleBlock(){
     const btn = document.querySelector('#saleForm button[type=submit]');
@@ -1309,7 +1316,7 @@
     saleLines = saleLines.filter((l,i)=> true);
     document.getElementById('saleProductList').innerHTML = products.filter(x=>!x.personal)
       .sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''), 'es', { sensitivity:'base', numeric:true }))
-      .map(x=>'<option value="'+escapeHtml(x.name)+'" label="'+(x.stock <= 0 ? '⛔ AGOTADO (Stock 0)' : 'Stock: '+x.stock)+'"></option>').join('');
+      .map(x=>'<option value="'+escapeHtml(x.name)+'" label="'+(x.avail <= 0 ? '⛔ AGOTADO (Stock 0)' : 'Stock: '+x.avail)+'"></option>').join('');
     tb.innerHTML = saleLines.map((l,i)=>{
       const p = lineProduct(l);
       return '<tr data-i="'+i+'"><td><input data-k="pname" list="saleProductList" type="text" autocomplete="off" required placeholder="Escribe para buscar el producto" value="'+escapeHtml(p ? p.name : (l.text || ''))+'" style="min-width:230px">'+
@@ -1341,14 +1348,14 @@
     const q = normText(e.target.value);
     let found = q ? products.filter(x=>!x.personal && normText(x.name) === q) : [];
     if(!found.length && q) found = products.filter(x=>!x.personal && normText(x.name).includes(q));
-    if(found.length > 1){ const inStock = found.filter(x=>x.stock > 0); if(inStock.length === 1) found = inStock; }
+    if(found.length > 1){ const inStock = found.filter(x=>x.avail > 0); if(inStock.length === 1) found = inStock; }
     if(found.length === 1){ l.pid = found[0].id; l.text = ''; }
     else {
       l.pid = ''; l.text = e.target.value;
       if(q) showToast(found.length > 1 ? 'Hay varios productos con ese texto: escribe más del nombre o elígelo de la lista.' : 'No encontré ese producto: elígelo de la lista.');
     }
     l.price = '';
-    if(!isRes() && found.length === 1 && found[0].stock <= 0) showToast('⛔ '+found[0].name+' está AGOTADO (stock 0). No se puede vender.');
+    if(!isRes() && found.length === 1 && found[0].avail <= 0) showToast('⛔ '+found[0].name+' está AGOTADO (stock 0). No se puede vender.');
     customRows = []; renderCustomRows(); renderSaleLines(); refreshSaleCalc();
   });
   saleLinesTbl.addEventListener('click', e=>{
@@ -1509,7 +1516,7 @@
     saleLines.forEach(l=>{ need[l.pid] = (need[l.pid]||0) + Number(l.qty); });
     for(const pid of Object.keys(need)){
       const p = products.find(x=>x.id === pid);
-      if(need[pid] > p.stock + editBonus(pid)){ showToast('No hay suficiente stock de '+p.name+' (disponible: '+(p.stock + editBonus(pid))+').'); return; }
+      if(need[pid] > p.avail + editBonus(pid)){ showToast('No hay suficiente stock de '+p.name+' (disponible: '+(p.avail + editBonus(pid))+').'); return; }
     }
     if(saleLines.some(l=>!(linePrice(l) >= 0))){ showToast('El precio unitario no es válido.'); return; }
     const total = salePayTotal();
@@ -1636,7 +1643,7 @@
       active.map(r=>{
         const pays = resPayments.filter(x=>x.resId === r.id).sort((a,b)=>a.number-b.number);
         const total = r.price * r.qty, paid = pays.filter(x=>x.paid).reduce((a,x)=>a+x.amount,0), next = pays.find(x=>!x.paid);
-        const prod = products.find(x=>x.id === r.productId), canDeliver = prod && prod.stock >= r.qty;
+        const prod = products.find(x=>x.id === r.productId), canDeliver = prod && prod.avail >= r.qty;
         return '<tr><td data-label="Fecha">'+r.date+'</td><td data-label="Producto">'+r.qty+' × '+escapeHtml(r.productName)+'</td>' +
           '<td data-label="Cliente">'+escapeHtml(r.client)+(r.phone ? '<br><small>'+escapeHtml(r.phone)+'</small>' : '')+(r.advisor ? '<br><small>Asesor: '+escapeHtml(r.advisor)+'</small>' : '')+'</td>' +
           '<td data-label="Total">'+fmtUSD(total)+'</td><td data-label="Abonado">'+fmtUSD(paid)+'</td>' +
@@ -2022,7 +2029,7 @@
     const gastos = eP.reduce((sum,g)=> sum + g.amountUSD, 0);
     const costos = cogs + gastos;
     const ganancia = ingresos - costos;
-    const stockTotal = products.filter(p=>!p.personal).reduce((sum,p)=> sum + (Number(p.stock)||0), 0);
+    const stockTotal = products.filter(p=>!p.personal).reduce((sum,p)=> sum + (Number(p.avail)||0), 0);
     document.getElementById('dashPeriodNote').textContent = ym ? '' : 'Acumulado de todos los meses';
 
     document.getElementById('statIngresos').textContent = fmtUSD(ingresos);
@@ -2115,13 +2122,13 @@
     const term = (document.getElementById('catSearch').value || '').trim().toLowerCase();
     return products.filter(p => !p.personal)
       .filter(p => !term || String(p.name||'').toLowerCase().includes(term))
-      .filter(p => catFilter === 'all' || (catFilter === 'disp' ? p.stock > 0 : p.stock <= 0))
+      .filter(p => catFilter === 'all' || (catFilter === 'disp' ? p.avail > 0 : p.avail <= 0))
       .sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'es',{sensitivity:'base',numeric:true}));
   }
-  function catBadge(p){ return p.stock <= 0 ? ['out','Agotado'] : (p.stock <= 2 ? ['low','Últimas unidades'] : ['','Disponible']); }
+  function catBadge(p){ return p.avail <= 0 ? ['out','Agotado'] : (p.avail <= 2 ? ['low','Últimas unidades'] : ['','Disponible']); }
   function renderCatalog(){
     const grid = document.getElementById('catGrid'); if(!grid) return;
-    const base = products.filter(p=>!p.personal), nD = base.filter(p=>p.stock>0).length, nA = base.length - nD;
+    const base = products.filter(p=>!p.personal), nD = base.filter(p=>p.avail>0).length, nA = base.length - nD;
     document.getElementById('catChips').innerHTML = [['disp','Disponibles ('+nD+')'],['agot','Agotados ('+nA+')'],['all','Todos ('+base.length+')']]
       .map(c=>'<button type="button" class="cat-chip'+(catFilter===c[0]?' active':'')+'" data-cf="'+c[0]+'">'+c[1]+'</button>').join('');
     const showP = document.body.classList.contains('client-mode') ? catShowPrices : document.getElementById('catPrices').checked;
@@ -2129,7 +2136,7 @@
     document.getElementById('catEmpty').style.display = catList.length ? 'none' : 'block';
     grid.innerHTML = catList.map((p,i)=>{
       const b = catBadge(p);
-      return '<button type="button" class="cat-card'+(p.stock<=0?' out':'')+'" data-ci="'+i+'">'+
+      return '<button type="button" class="cat-card'+(p.avail<=0?' out':'')+'" data-ci="'+i+'">'+
         '<div class="cat-ph">'+(p.photo ? '<img src="'+p.photo+'" alt="'+escapeHtml(p.name)+'" loading="lazy">' : '&#128092;')+'<span class="cat-badge '+b[0]+'">'+b[1]+'</span></div>'+
         '<div class="cat-meta"><p class="cat-name">'+escapeHtml(p.name)+'</p>'+(showP ? '<div class="cat-price">'+fmtUSD(p.ventaUSD)+'</div>' : '')+'</div></button>';
     }).join('');

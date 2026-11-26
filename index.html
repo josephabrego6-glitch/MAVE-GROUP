@@ -172,7 +172,8 @@
                 <div class="calc-line" style="margin-top:26px;">Margen estimado por unidad: <b id="calcMargen">$0.00</b></div>
               </div>
               <div class="field span3">
-                <label style="display:flex;gap:8px;align-items:center;font-weight:500;"><input type="checkbox" id="prodPersonal" style="width:auto;"> Uso personal (no se vende: no cuenta en margen, stock total ni lista de ventas)</label>
+                <label for="prodPersonalQty">Unidades de uso personal (no se venden: no cuentan en margen, stock disponible ni lista de ventas)</label>
+                <input type="number" id="prodPersonalQty" min="0" step="1" value="0" style="max-width:140px;">
               </div>
             </div>
             <div class="form-actions">
