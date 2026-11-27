@@ -1834,9 +1834,18 @@
         '<td data-label="Productos"><small>'+(u.items||[]).map(i=>i.qty+' × '+escapeHtml(i.product_name)).join('<br>')+'</small></td>'+
         '<td data-label="Total de la venta">'+fmtUSD(Number(u.total_usd))+'</td>'+
         '<td data-label="Abono retenido"><b class="pos">'+fmtUSD(Number(u.abono_retenido))+'</b></td>'+
-        '<td data-label="No cobrado"><span class="neg">'+fmtUSD(Number(u.saldo_no_cobrado))+'</span></td>';
+        '<td data-label="No cobrado"><span class="neg">'+fmtUSD(Number(u.saldo_no_cobrado))+'</span></td>'+
+        '<td data-label=""><button class="link-btn" data-reopen-nc="'+u.id+'">Editar</button></td>';
       tb.appendChild(tr);
     });
+    tb.querySelectorAll('[data-reopen-nc]').forEach(btn=> btn.addEventListener('click', async ()=>{
+      const u = (data||[]).find(x=>x.id === btn.dataset.reopenNc); if(!u) return;
+      if(!confirm('¿Reactivar la venta de '+u.client+'?\n\nLa venta vuelve a Cobros con el saldo pendiente de '+fmtUSD(Number(u.saldo_no_cobrado))+', las carteras salen otra vez del stock (si siguen disponibles) y el abono retenido deja de contar como ingreso suelto. Después registras el pago en Cobros.')) return;
+      btn.disabled = true;
+      const { error } = await sb.rpc('reopen_uncompleted_sale', { p_id: u.id });
+      if(error){ console.error(error); btn.disabled = false; showToast(error.message || 'No se pudo reactivar la venta.'); return; }
+      await refreshAllData(); renderAll(); showToast('Venta reactivada. Registra el pago en Cobros.');
+    }));
   }
 
   /* ===================== AVISO DE COBROS (cuotas a 15 y 30 días) ===================== */
